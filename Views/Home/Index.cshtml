@@ -1,0 +1,48 @@
+@{
+    ViewData["Title"] = "Accueil";
+}
+
+<div class="text-center my-4">
+    <h1 class="display-5">Cinéma – TP Frameworks .NET</h1>
+    <p class="text-muted">ASP.NET Core MVC · Entity Framework Core (2 DbContext) · MongoDB</p>
+</div>
+
+<div class="row g-4">
+    <div class="col-md-4">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <h5 class="card-title">Films</h5>
+                <p class="card-text">Catalogue (CinemaDb) : CRUD, tri, pagination, location et avis.</p>
+                <a asp-controller="Movie" asp-action="Index" class="btn btn-primary">Voir les films</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <h5 class="card-title">Genres</h5>
+                <p class="card-text">Genres du catalogue (identifiants Guid, seed JSON).</p>
+                <a asp-controller="Genre" asp-action="Index" class="btn btn-primary">Voir les genres</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <h5 class="card-title">Clients</h5>
+                <p class="card-text">Base de location (RentalDb) : clients et abonnements.</p>
+                <a asp-controller="Customer" asp-action="Index" class="btn btn-primary">Voir les clients</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<h4 class="mt-5">Routes du TP1</h4>
+<ul>
+    <li><a href="/Movie/released/2020/03">/Movie/released/2020/03</a> – ByRelease avec mois</li>
+    <li><a href="/Movie/released/2020">/Movie/released/2020</a> – ByRelease sans mois (paramètre optionnel)</li>
+    <li><a href="/Movie/released/20/03">/Movie/released/20/03</a> – rejeté par la contrainte <code>length(4)</code> (404)</li>
+    <li><a href="/Movie/released/2020/13">/Movie/released/2020/13</a> – rejeté par la contrainte <code>range(1,12)</code> (404)</li>
+    <li><a href="/Movie/MovieCustomers/1">/Movie/MovieCustomers/1</a> – ViewModel film + clients</li>
+    <li><a href="/Movie/CustomerDetails/1">/Movie/CustomerDetails/1</a> et <a href="/Movie/CustomerDetails/99">/Movie/CustomerDetails/99</a> – recherche d'un client</li>
+</ul>

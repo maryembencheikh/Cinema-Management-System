@@ -1,0 +1,36 @@
+@model IEnumerable<tp1.Models.Genre>
+@{
+    ViewData["Title"] = "Genres";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="mb-0">Genres</h2>
+    <a asp-action="Create" class="btn btn-success">+ Nouveau genre</a>
+</div>
+
+<table class="table table-hover align-middle">
+    <thead>
+        <tr>
+            <th>@Html.DisplayNameFor(model => model.Name)</th>
+            <th>Identifiant (Guid)</th>
+            <th>Nombre de films</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var item in Model)
+        {
+            <tr>
+                <td>@Html.DisplayFor(modelItem => item.Name)</td>
+                <td><code>@item.Id</code></td>
+                <td>@item.Movies.Count</td>
+                <td class="text-end">
+                    <form asp-action="Delete" asp-route-id="@item.Id" method="post"
+                          data-name="@item.Name" onsubmit="return confirm('Supprimer le genre « ' + this.dataset.name + ' » ?');">
+                        <button type="submit" class="btn btn-outline-danger btn-sm">Supprimer</button>
+                    </form>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>

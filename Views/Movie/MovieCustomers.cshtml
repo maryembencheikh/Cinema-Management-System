@@ -1,0 +1,42 @@
+@model tp1.ViewModels.MovieCustomerViewModel
+@{
+    ViewData["Title"] = "Film et clients";
+}
+
+<div class="container mt-4" style="max-width: 800px">
+    <h2>@Model.Movie.Name</h2>
+    <p class="text-muted">Genre : @Model.Movie.Genre?.Name</p>
+
+    <hr />
+
+    <h4>Clients ayant loué ce film</h4>
+
+    @if (!Model.Customers.Any())
+    {
+        <p class="text-muted">Aucun client n'a encore loué ce film.</p>
+    }
+    else
+    {
+        <table class="table table-bordered table-striped">
+            <thead class="table-dark">
+                <tr>
+                    <th>Id</th>
+                    <th>Nom du client</th>
+                    <th>Email</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var customer in Model.Customers)
+                {
+                    <tr>
+                        <td>@customer.Id</td>
+                        <td>@customer.Name</td>
+                        <td>@customer.Email</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    <a asp-action="Details" asp-route-id="@Model.Movie.Id" class="btn btn-outline-secondary">Retour au film</a>
+</div>

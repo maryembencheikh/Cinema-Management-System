@@ -1,0 +1,44 @@
+@model IEnumerable<tp1.ViewModels.CustomerListItemViewModel>
+@{
+    ViewData["Title"] = "Clients";
+    var mode = (string)ViewBag.Mode;
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="mb-0">Clients</h2>
+    <a asp-action="Create" class="btn btn-success">+ Nouveau client</a>
+</div>
+
+<ul class="nav nav-pills mb-3">
+    <li class="nav-item">
+        <a class="nav-link @(mode == "include" ? "active" : "")" asp-action="Index" asp-route-mode="include">Méthode 1 : Include</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link @(mode == "select" ? "active" : "")" asp-action="Index" asp-route-mode="select">Méthode 2 : Select (ViewModel)</a>
+    </li>
+</ul>
+
+<table class="table table-striped align-middle">
+    <thead class="table-dark">
+        <tr>
+            <th>Nom</th>
+            <th>Email</th>
+            <th>Abonnement</th>
+            <th>Remise</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var c in Model)
+        {
+            <tr>
+                <td>@c.Name</td>
+                <td>@c.Email</td>
+                <td>@c.MembershipName</td>
+                <td>@c.DiscountPercent %</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<h5 class="mt-4">SQL généré (<code>ToQueryString()</code>)</h5>
+<pre class="bg-dark text-light p-3 rounded small">@ViewBag.Sql</pre>

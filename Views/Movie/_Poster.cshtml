@@ -1,0 +1,16 @@
+@model tp1.Models.Movie
+@* Affiche de substitution : couleur dérivée de l'Id, initiale du titre *@
+@{
+    var hue = (Model.Id * 47) % 360;
+    var size = ViewData["PosterSize"] as string ?? "small";
+}
+<div class="poster poster-@size" style="--hue:@hue">
+    @if (size == "large")
+    {
+        <span class="poster-title">@Model.Name</span>
+    }
+    else
+    {
+        <span class="poster-initial">@(string.IsNullOrEmpty(Model.Name) ? "?" : Model.Name[..1])</span>
+    }
+</div>

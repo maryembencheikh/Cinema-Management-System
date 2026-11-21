@@ -1,0 +1,193 @@
+@model tp1.ViewModels.MovieDetailsViewModel
+@{
+    ViewData["Title"] = "Détails du Film";
+    var movie = Model.Movie;
+    var posterData = new ViewDataDictionary(ViewData) { ["PosterSize"] = "large" };
+}
+
+<style>
+    .details-wrapper { max-width: 900px; margin: 0 auto; }
+    .details-grid { display: grid; grid-template-columns: 220px 1fr; gap: 28px; align-items: start; }
+    .info-card { border: 1px solid #e3e3e3; border-radius: 8px; padding: 20px 24px; background: #fff; }
+    .info-card dl { display: grid; grid-template-columns: 130px 1fr; row-gap: 10px; margin: 0; }
+    .info-card dt { font-weight: 600; color: #333; }
+    .info-card dd { margin: 0; }
+    .rating-stars { color: #f5a623; letter-spacing: 2px; }
+    .review { border-bottom: 1px solid #eee; padding: 12px 0; }
+    .review:last-child { border-bottom: none; }
+    .spoiler { filter: blur(4px); cursor: pointer; transition: filter .2s; }
+    .spoiler:hover { filter: none; }
+    @@media (max-width: 640px) { .details-grid { grid-template-columns: 1fr; } }
+</style>
+
+<div class="details-wrapper">
+    <h2 class="mb-4">Détails du Film</h2>
+
+    <div class="details-grid">
+        <partial name="_Poster" model="movie" view-data="posterData" />
+
+        <div>
+            <div class="info-card mb-3">
+                <dl>
+                    <dt>ID :</dt>
+                    <dd>@movie.Id</dd>
+                    <dt>Nom :</dt>
+                    <dd>@movie.Name</dd>
+                    <dt>Genre :</dt>
+                    <dd>@movie.Genre?.Name</dd>
+                    <dt>Statut :</dt>
+                    <dd>
+                        @if (movie.IsAvailable)
+                        {
+                            <span class="badge bg-success">Disponible</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-secondary">Loué</span>
+                        }
+                    </dd>
+                    <dt>Note moyenne :</dt>
+                    <dd>
+                        @if (Model.Rating is not null)
+                        {
+                            var stars = (int)Math.Round(Model.Rating.Average);
+                            <span class="rating-stars">@(new string('★', stars))@(new string('☆', 5 - stars))</span>
+                            <span>@Model.Rating.Average.ToString("0.0") / 5 (@Model.Rating.Count avis)</span>
+                        }
+                        else
+                        {
+                            <span class="text-muted">Aucun avis</span>
+                        }
+                    </dd>
+                </dl>
+            </div>
+
+            @* Bouton « Louer » affiché seulement si le film est disponible *@
+            @if (movie.IsAvailable)
+            {
+                <form asp-action="Rent" asp-route-id="@movie.Id" method="post" class="d-flex gap-2 mb-3">
+                    <select name="customerId" class="form-select" asp-items="Model.Customers" required>
+                        <option value="">-- Choisir un client --</option>
+                    </select>
+                    <button type="submit" class="btn btn-warning text-nowrap">Louer</button>
+                </form>
+            }
+
+            <div class="d-flex flex-wrap gap-2">
+                <a asp-action="Edit" asp-route-id="@movie.Id" class="btn btn-outline-primary btn-sm">Modifier</a>
+                <a asp-action="MovieCustomers" asp-route-id="@movie.Id" class="btn btn-outline-success btn-sm">Clients ayant loué ce film</a>
+                <a asp-action="Index" class="btn btn-outline-secondary btn-sm">Retour à la liste</a>
+            </div>
+        </div>
+    </div>
+
+    <hr class="my-4" />
+
+    <div class="row g-4">
+        <div class="col-md-7">
+            <h4>Avis des clients</h4>
+            @if (!Model.ReviewsAvailable)
+            {
+                <div class="alert alert-warning">Le service d'avis (MongoDB) est momentanément indisponible.</div>
+            }
+            else if (!Model.Reviews.Any())
+            {
+                <p class="text-muted">Aucun avis pour ce film. Soyez le premier !</p>
+            }
+            else
+            {
+                @foreach (var review in Model.Reviews)
+                {
+                    <div class="review">
+                        <div class="d-flex justify-content-between">
+                            <strong>@review.Author</strong>
+                            <small class="text-muted">@review.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</small>
+                        </div>
+                        <div class="rating-stars">@(new string('★', review.Rating))@(new string('☆', 5 - review.Rating))</div>
+                        @if (!string.IsNullOrEmpty(review.Comment))
+                        {
+                            <p class="mb-1 @(review.Spoiler ? "spoiler" : "")" title="@(review.Spoiler ? "Spoiler – survoler pour lire" : null)">@review.Comment</p>
+                        }
+                        <div>
+                            @if (review.Spoiler)
+                            {
+                                <span class="badge bg-danger">spoiler</span>
+                            }
+                            @if (!string.IsNullOrEmpty(review.Language))
+                            {
+                                <span class="badge bg-info text-dark">@review.Language</span>
+                            }
+                            @if (review.Tags is not null)
+                            {
+                                foreach (var tag in review.Tags)
+                                {
+                                    <span class="badge bg-light text-dark border">#@tag</span>
+                                }
+                            }
+                        </div>
+                    </div>
+                }
+            }
+        </div>
+
+        <div class="col-md-5">
+            <h4>Donner un avis</h4>
+            <form asp-action="AddReview" asp-route-id="@movie.Id" method="post">
+                <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+                <div class="mb-2">
+                    <label asp-for="NewReview.Author" class="form-label"></label>
+                    <input asp-for="NewReview.Author" class="form-control" />
+                    <span asp-validation-for="NewReview.Author" class="text-danger"></span>
+                </div>
+                <div class="mb-2">
+                    <label asp-for="NewReview.Rating" class="form-label"></label>
+                    <select asp-for="NewReview.Rating" class="form-select">
+                        @for (var i = 5; i >= 1; i--)
+                        {
+                            <option value="@i">@i – @(new string('★', i))</option>
+                        }
+                    </select>
+                    <span asp-validation-for="NewReview.Rating" class="text-danger"></span>
+                </div>
+                <div class="mb-2">
+                    <label asp-for="NewReview.Comment" class="form-label"></label>
+                    <textarea asp-for="NewReview.Comment" class="form-control" rows="3"></textarea>
+                    <span asp-validation-for="NewReview.Comment" class="text-danger"></span>
+                </div>
+                <div class="mb-2">
+                    <label asp-for="NewReview.Tags" class="form-label"></label>
+                    <input asp-for="NewReview.Tags" class="form-control" placeholder="ex : culte, effets spéciaux" />
+                </div>
+                <div class="row mb-3">
+                    <div class="col">
+                        <label asp-for="NewReview.Language" class="form-label"></label>
+                        <select asp-for="NewReview.Language" class="form-select">
+                            <option value="">--</option>
+                            <option value="fr">Français</option>
+                            <option value="en">Anglais</option>
+                            <option value="ar">Arabe</option>
+                        </select>
+                    </div>
+                    <div class="col d-flex align-items-end">
+                        <div class="form-check">
+                            <input asp-for="NewReview.Spoiler" class="form-check-input" />
+                            <label asp-for="NewReview.Spoiler" class="form-check-label"></label>
+                        </div>
+                    </div>
+                </div>
+                @if (Model.ReviewsAvailable)
+                {
+                    <button type="submit" class="btn btn-primary">Publier l'avis</button>
+                }
+                else
+                {
+                    <button type="submit" class="btn btn-primary" disabled>Publier l'avis</button>
+                }
+            </form>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}
