@@ -62,20 +62,31 @@
                 </dl>
             </div>
 
-            @* Bouton « Louer » affiché seulement si le film est disponible *@
-            @if (movie.IsAvailable)
+            @* Louer : utilisateur connecté et film disponible (POST + jeton anti-falsification) *@
+            @if (!movie.IsAvailable)
             {
-                <form asp-action="Rent" asp-route-id="@movie.Id" method="post" class="d-flex gap-2 mb-3">
-                    <select name="customerId" class="form-select" asp-items="Model.Customers" required>
-                        <option value="">-- Choisir un client --</option>
-                    </select>
-                    <button type="submit" class="btn btn-warning text-nowrap">Louer</button>
+                <div class="alert alert-secondary py-2">Ce film est actuellement loué.</div>
+            }
+            else if (User.Identity?.IsAuthenticated == true)
+            {
+                <form asp-controller="Rental" asp-action="Louer" asp-route-movieId="@movie.Id" method="post" class="mb-3">
+                    <button type="submit" class="btn btn-warning">Louer ce film</button>
                 </form>
+            }
+            else
+            {
+                <p class="mb-3">
+                    <a asp-area="Identity" asp-page="/Account/Login" asp-route-returnUrl="@Url.Action("Details", "Movie", new { id = movie.Id })">Connectez-vous</a>
+                    pour louer ce film.
+                </p>
             }
 
             <div class="d-flex flex-wrap gap-2">
-                <a asp-action="Edit" asp-route-id="@movie.Id" class="btn btn-outline-primary btn-sm">Modifier</a>
-                <a asp-action="MovieCustomers" asp-route-id="@movie.Id" class="btn btn-outline-success btn-sm">Clients ayant loué ce film</a>
+                @if (User.IsInRole(Roles.Admin))
+                {
+                    <a asp-action="Edit" asp-route-id="@movie.Id" class="btn btn-outline-primary btn-sm">Modifier</a>
+                    <a asp-action="MovieCustomers" asp-route-id="@movie.Id" class="btn btn-outline-success btn-sm">Clients ayant loué ce film</a>
+                }
                 <a asp-action="Index" class="btn btn-outline-secondary btn-sm">Retour à la liste</a>
             </div>
         </div>
@@ -175,7 +186,11 @@
                         </div>
                     </div>
                 </div>
-                @if (Model.ReviewsAvailable)
+                @if (User.Identity?.IsAuthenticated != true)
+                {
+                    <p class="text-muted mb-0">Connectez-vous pour publier un avis.</p>
+                }
+                else if (Model.ReviewsAvailable)
                 {
                     <button type="submit" class="btn btn-primary">Publier l'avis</button>
                 }

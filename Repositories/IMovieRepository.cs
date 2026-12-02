@@ -14,9 +14,6 @@ public interface IMovieRepository : IGenericRepository<Movie>
     /// <summary>Un film et son genre, en lecture seule.</summary>
     Task<Movie?> GetWithGenreAsync(int id, CancellationToken ct = default);
 
-    /// <summary>Réserve le film : UPDATE … SET IsAvailable = 0 WHERE Id = @id AND IsAvailable = 1. Renvoie le nombre de lignes modifiées.</summary>
-    Task<int> TryReserveAsync(int movieId, CancellationToken ct = default);
-
     /// <summary>Remet le film disponible (compensation). Exécuté immédiatement en base.</summary>
     Task<int> SetAvailableAsync(int movieId, CancellationToken ct = default);
 }

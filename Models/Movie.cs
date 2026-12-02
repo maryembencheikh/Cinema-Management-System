@@ -18,4 +18,12 @@ public class Movie
 
     [Display(Name = "Disponible")]
     public bool IsAvailable { get; set; } = true;
+
+    /// <summary>
+    /// Jeton de concurrence optimiste (Q10) : SQL Server le change à chaque UPDATE.
+    /// EF Core ajoute « AND RowVersion = @ancienne_valeur » au WHERE de chaque UPDATE/DELETE :
+    /// si quelqu'un a modifié le film entre-temps, 0 ligne est modifiée -> DbUpdateConcurrencyException.
+    /// </summary>
+    [Timestamp]
+    public byte[]? RowVersion { get; set; }
 }

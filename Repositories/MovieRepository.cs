@@ -25,10 +25,6 @@ public class MovieRepository : GenericRepository<Movie>, IMovieRepository
               .Include(m => m.Genre)
               .FirstOrDefaultAsync(m => m.Id == id, ct);
 
-    public Task<int> TryReserveAsync(int movieId, CancellationToken ct = default)
-        => Set.Where(m => m.Id == movieId && m.IsAvailable)
-              .ExecuteUpdateAsync(s => s.SetProperty(m => m.IsAvailable, false), ct);
-
     public Task<int> SetAvailableAsync(int movieId, CancellationToken ct = default)
         => Set.Where(m => m.Id == movieId)
               .ExecuteUpdateAsync(s => s.SetProperty(m => m.IsAvailable, true), ct);

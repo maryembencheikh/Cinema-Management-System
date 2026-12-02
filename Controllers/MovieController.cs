@@ -77,7 +77,6 @@ public class MovieController : Controller
         if (User.Identity?.IsAuthenticated == true)
             vm.NewReview.Author = User.Identity.Name ?? string.Empty;
 
-        await LoadCustomersAsync(vm);
         return View(vm);
     }
 
@@ -91,7 +90,6 @@ public class MovieController : Controller
             var vm = await _movies.GetDetailsAsync(id);
             if (vm is null) return NotFound();
             vm.NewReview = input;
-            await LoadCustomersAsync(vm);
             return View(nameof(Details), vm);
         }
 
@@ -105,17 +103,7 @@ public class MovieController : Controller
         return RedirectToAction(nameof(Details), new { id });
     }
 
-    // =====================================================================
-    // RENT (TP3 §4.2)
-    // =====================================================================
-    [HttpPost("Rent/{id:int}")]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Rent(int id, int customerId)
-    {
-        var result = await _rentals.RentAsync(id, customerId);
-        TempData[result.Success ? "Success" : "Error"] = result.Message;
-        return RedirectToAction(nameof(Details), new { id });
-    }
+    // La location se fait désormais par l'utilisateur connecté : POST /Rental/Louer/{movieId} (RentalController).
 
     // =====================================================================
     // CREATE
@@ -163,7 +151,7 @@ public class MovieController : Controller
     [Authorize(Roles = Roles.Admin)]
     [HttpPost("Edit/{id:int}")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit(int id, [Bind("Id,Name,GenreId,IsAvailable")] Movie movie)
+    public async Task<IActionResult> Edit(int id, [Bind("Id,Name,GenreId,IsAvailable,RowVersion")] Movie movie)
     {
         if (id != movie.Id) return BadRequest();
 
@@ -234,11 +222,6 @@ public class MovieController : Controller
     // =====================================================================
     // Méthodes utilitaires
     // =====================================================================
-    private async Task LoadCustomersAsync(MovieDetailsViewModel vm)
-        => vm.Customers = (await _customers.GetAllAsync())
-            .Select(c => new SelectListItem(c.Name, c.Id.ToString()))
-            .ToList();
-
     private async Task LoadGenresAsync(Guid? selected = null)
         => ViewBag.Genres = new SelectList(await _genres.GetAllAsync(), nameof(Genre.Id), nameof(Genre.Name), selected);
 

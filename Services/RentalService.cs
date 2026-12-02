@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using tp1.Models;
 using tp1.Repositories;
@@ -7,7 +8,12 @@ namespace tp1.Services;
 
 public interface IRentalService
 {
-    Task<ServiceResult> RentAsync(int movieId, int customerId, CancellationToken ct = default);
+    // II.5 – scénario « un utilisateur connecté loue un film »
+    Task<ServiceResult> RentAsync(int movieId, string userId, CancellationToken ct = default);
+    Task<List<RentalHistoryItemVm>> GetMyRentalsAsync(string userId, CancellationToken ct = default);
+
+    /// <summary>Q11 : détail d'une location, renvoyé SEULEMENT si elle appartient à l'utilisateur (ou s'il est admin).</summary>
+    Task<RentalDetailsVm?> GetRentalDetailsAsync(int rentalId, string userId, bool isAdmin, CancellationToken ct = default);
 
     // I.6 – service qui traverse deux contextes (Q4)
     Task<List<RentalHistoryItemVm>> GetRentalHistoryAsync(int customerId, CancellationToken ct = default);
@@ -33,48 +39,117 @@ public class RentalService : IRentalService
     private readonly IGenericRepository<Customer> _customers;
     private readonly IMovieRepository _movies;
     private readonly IUnitOfWork _uow;
+    private readonly ICustomerService _customerService;
+    private readonly UserManager<ApplicationUser> _userManager;
     private readonly ILogger<RentalService> _logger;
 
     public RentalService(IGenericRepository<Rental> rentals, IGenericRepository<Customer> customers,
-        IMovieRepository movies, IUnitOfWork uow, ILogger<RentalService> logger)
+        IMovieRepository movies, IUnitOfWork uow, ICustomerService customerService,
+        UserManager<ApplicationUser> userManager, ILogger<RentalService> logger)
     {
         _rentals = rentals;
         _customers = customers;
         _movies = movies;
         _uow = uow;
+        _customerService = customerService;
+        _userManager = userManager;
         _logger = logger;
     }
 
     // =====================================================================
-    // Louer un film (TP3 §4.2) : réservation atomique puis compensation en cas d'échec
+    // II.5 – Louer un film
     // =====================================================================
-    public async Task<ServiceResult> RentAsync(int movieId, int customerId, CancellationToken ct = default)
+    public async Task<ServiceResult> RentAsync(int movieId, string userId, CancellationToken ct = default)
     {
-        if (!await _customers.Query().AnyAsync(c => c.Id == customerId, ct))
-            return ServiceResult.Fail("Client introuvable.");
+        // 1. Le client lié à l'utilisateur courant (créé ici s'il n'existe pas encore : Q8)
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user is null) return ServiceResult.Fail("Utilisateur introuvable.");
 
-        // Étape 1 – CinemaDb : UPDATE … WHERE Id = @id AND IsAvailable = 1
-        if (await _movies.TryReserveAsync(movieId, ct) == 0)
-            return ServiceResult.Fail(await _movies.Query().AnyAsync(m => m.Id == movieId, ct)
-                ? "Ce film n'est plus disponible : il vient d'être loué."
-                : "Film introuvable.");
+        var customerId = await _customerService.EnsureCustomerForUserAsync(user, ct: ct);
+        if (customerId is null)
+            return ServiceResult.Fail("Le service de location est momentanément indisponible, veuillez réessayer.");
 
-        // Étape 2 – RentalDb : enregistrement de la location
+        // 2. Le film existe-t-il et est-il disponible ? (entité suivie : sa RowVersion est mémorisée)
+        var movie = await _movies.GetByIdAsync(movieId, ct);
+        if (movie is null) return ServiceResult.Fail("Film introuvable.");
+
+        if (!movie.IsAvailable)
+        {
+            var alreadyMine = await _rentals.Query().AnyAsync(r => r.CustomerId == customerId && r.MovieId == movieId, ct);
+            return ServiceResult.Fail(alreadyMine
+                ? $"Vous avez déjà loué « {movie.Name} »."
+                : $"« {movie.Name} » n'est pas disponible : il est déjà loué.");
+        }
+
+        // 3a. CinemaDb : le film devient indisponible.
+        //     SQL : UPDATE Movies SET IsAvailable = 0 WHERE Id = @id AND RowVersion = @rowVersionLue
+        movie.IsAvailable = false;
         try
         {
-            await _rentals.AddAsync(new Rental { MovieId = movieId, CustomerId = customerId, RentedAt = DateTime.UtcNow }, ct);
+            await _uow.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Q10 : un autre client a modifié le film entre notre lecture et notre UPDATE -> on n'écrase rien.
+            _uow.DiscardChanges();
+            return ServiceResult.Fail($"Trop tard : « {movie.Name} » vient d'être loué par un autre client.");
+        }
+
+        // 3b. RentalDb : création de la location. Si elle échoue, on annule 3a (compensation, deux bases).
+        var rental = new Rental { MovieId = movieId, CustomerId = customerId.Value, RentedAt = DateTime.UtcNow };
+        try
+        {
+            await _rentals.AddAsync(rental, ct);
             await _uow.SaveChangesAsync(ct);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Échec de l'enregistrement de la location (film {MovieId}) : compensation.", movieId);
             _uow.DiscardChanges();
-            await _movies.SetAvailableAsync(movieId, CancellationToken.None); // compensation de l'étape 1
+            await _movies.SetAvailableAsync(movieId, CancellationToken.None);
             return ServiceResult.Fail("La location n'a pas pu être enregistrée. Le film a été remis à disposition, veuillez réessayer.");
         }
 
-        return ServiceResult.Ok("Film loué avec succès.");
+        return ServiceResult.Ok($"Vous avez loué « {movie.Name} ».");
     }
+
+    // Mes locations : uniquement celles du client lié à l'utilisateur courant
+    public async Task<List<RentalHistoryItemVm>> GetMyRentalsAsync(string userId, CancellationToken ct = default)
+    {
+        var customerId = await GetCustomerIdAsync(userId);
+        return customerId is null ? new List<RentalHistoryItemVm>() : await GetRentalHistoryAsync(customerId.Value, ct);
+    }
+
+    // =====================================================================
+    // Q11 – Détail d'une location avec CONTRÔLE DE PROPRIÉTÉ
+    // =====================================================================
+    public async Task<RentalDetailsVm?> GetRentalDetailsAsync(int rentalId, string userId, bool isAdmin,
+        CancellationToken ct = default)
+    {
+        var query = _rentals.Query().Where(r => r.Id == rentalId);
+
+        // Version vulnérable (IDOR) : on s'arrêtait ici -> n'importe quel id de l'URL était renvoyé.
+        // Correction : un client ne voit QUE ses propres locations (filtre dans la requête SQL).
+        if (!isAdmin)
+        {
+            var customerId = await GetCustomerIdAsync(userId);
+            if (customerId is null) return null;
+            query = query.Where(r => r.CustomerId == customerId.Value);
+        }
+
+        var rental = await query
+            .Select(r => new { r.Id, r.MovieId, r.RentedAt, CustomerName = r.Customer!.Name, CustomerEmail = r.Customer.Email })
+            .FirstOrDefaultAsync(ct);
+        if (rental is null) return null;   // inexistante OU appartenant à un autre client : même réponse (404)
+
+        var movie = await _movies.GetWithGenreAsync(rental.MovieId, ct);
+
+        return new RentalDetailsVm(rental.Id, rental.MovieId, movie?.Name ?? "(film supprimé)",
+            movie?.Genre?.Name, rental.RentedAt, rental.CustomerName, rental.CustomerEmail);
+    }
+
+    private async Task<int?> GetCustomerIdAsync(string userId)
+        => (await _userManager.FindByIdAsync(userId))?.CustomerId;
 
     // =====================================================================
     // Q4 – Historique : 2 requêtes (une par base), jamais une requête par location (N+1)

@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Mvc.Rendering;
 using tp1.Models;
 using tp1.Repositories;
 
@@ -14,7 +13,4 @@ public class MovieDetailsViewModel
     public RatingSummary? Rating { get; set; }
     public bool ReviewsAvailable { get; set; } = true;
     public ReviewInputModel NewReview { get; set; } = new();
-
-    // RentalDb (liste des clients pour le bouton « Louer »)
-    public List<SelectListItem> Customers { get; set; } = new();
 }
