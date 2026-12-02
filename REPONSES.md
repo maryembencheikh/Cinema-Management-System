@@ -324,6 +324,8 @@ builder.Services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepositor
 
 ### Q1 – L'`InvalidOperationException` à la résolution du repository
 
+> **En bref :** le conteneur d'injection ne connaît que `CatalogDbContext` et `RentalDbContext`, pas la classe de base `DbContext`. Il ne peut donc pas construire un repository qui demande un `DbContext`, et il ne saurait de toute façon pas lequel des deux choisir. Solution : le repository reçoit les deux contextes et prend celui qui contient l'entité.
+
 **Première version** : `GenericRepository<T>(DbContext context)`. Au lancement, on obtient :
 
 ```
@@ -335,7 +337,7 @@ System.InvalidOperationException: Unable to resolve service for type
 **Pourquoi ?**
 
 - `AddDbContext<CatalogDbContext>()` et `AddDbContext<RentalDbContext>()` enregistrent **les types concrets**, jamais la classe de base `DbContext`. Le conteneur ne sait donc pas quoi injecter quand on lui demande un `DbContext`.
-- Même si l'on enregistrait `DbContext`, on ne pourrait le relier qu'**à un seul** des deux contextes. Avec le catalogue, `GenericRepository<Customer>` échouerait, car `Customer` n'existe que dans `RentalDbContext` (« Cannot create a DbSet for 'Customer' because this type is not included in the model for the context »).
+- Même si l'on enregistrait `DbContext`, on ne pourrait le relier qu'**à un seul** des deux contextes. Si on le reliait au catalogue, `GenericRepository<Customer>` échouerait à son tour, car `Customer` ne fait pas partie du modèle de `CatalogDbContext` : il n'existe que dans `RentalDbContext`.
 - Le conteneur ne peut pas deviner dans quelle base se trouve chaque entité.
 - En Development, l'erreur apparaît **dès le démarrage**, car la validation des services est activée. Sinon, elle apparaît à la première requête qui utilise le repository.
 
@@ -365,6 +367,8 @@ private static DbContext SelectContext(CatalogDbContext catalog, RentalDbContext
 
 ### Q2 – Où appeler `SaveChangesAsync()` ?
 
+> **En bref :** ni dans le repository, ni directement dans le service, mais dans une **Unit of Work**, que le service appelle une fois l'opération métier terminée.
+
 Dans une classe dédiée, l'**Unit of Work** (`IUnitOfWork.SaveChangesAsync()`). Le **service** l'appelle une seule fois, à la fin de l'opération métier.
 
 - **Pas dans le repository** : chaque `Add` ou `Update` serait enregistré tout de suite. Une opération qui modifie plusieurs entités ne pourrait plus être validée en une fois. Par ailleurs, le repository ne sait pas quand l'opération métier est terminée.
@@ -383,6 +387,8 @@ Notre `UnitOfWork` enregistre les deux contextes. Ce sont deux bases : l'ensembl
 - `SetAvailableAsync(id)`, utilisé pour la compensation.
 
 **Q3 – Pourquoi `IReviewRepository` (MongoDB) n'hérite pas de `IGenericRepository<T>` ?**
+
+> **En bref :** le repository générique est fait pour EF Core (requêtes `IQueryable` traduites en SQL, suivi des modifications, `SaveChanges`). MongoDB ne fonctionne pas ainsi : hériter obligerait à implémenter des méthodes qui n'ont pas de sens.
 
 `IGenericRepository<T>` est un contrat pensé pour **EF Core** :
 
@@ -466,13 +472,30 @@ INNER JOIN [Genres] AS [g] ON [m].[GenreId] = [g].[Id]
 
 ### I.6 et Q4 – Un service qui traverse deux contextes
 
+> **En bref :** un `DbContext` = une connexion = une base. EF Core ne sait pas écrire un seul SQL qui lit deux bases à travers deux contextes. On fait donc 2 requêtes (les locations, puis tous les films concernés en une fois avec `IN`), et on les assemble en mémoire. Il ne faut surtout pas faire une requête par location (N+1).
+
 `RentalService.GetRentalHistoryAsync(customerId)` renvoie, pour chaque location, le titre du film et la date. C'est la page **Mes locations**.
 
 **Pourquoi un `join` LINQ ne peut pas devenir un seul SQL ?**
 
 - Un `DbContext` correspond à **une** connexion vers **une** base. EF Core traduit une requête LINQ en SQL pour un seul contexte.
-- `Rentals` (`RentalDbContext`, base `RentalDb`) et `Movies` (`CatalogDbContext`, base `CinemaDb`) sont deux bases différentes. EF ne peut pas les réunir dans une même instruction SQL : une requête qui mélange deux contextes lève une exception (« Cannot use multiple context instances within a single query execution »).
+- `Rentals` (`RentalDbContext`, base `RentalDb`) et `Movies` (`CatalogDbContext`, base `CinemaDb`) sont deux bases différentes. EF ne peut pas les réunir dans une même instruction SQL.
 - Il n'y a d'ailleurs aucune clé étrangère entre les deux bases : `Rental.MovieId` est une référence logique.
+
+**Testé** : nous avons écrit ce `join` dans une action temporaire.
+
+```csharp
+var q = rental.Rentals.Join(catalog.Movies, r => r.MovieId, m => m.Id,
+                            (r, m) => new { m.Name, r.RentedAt });
+await q.ToListAsync();
+```
+
+Résultat obtenu à l'exécution :
+
+```
+System.InvalidOperationException: Cannot use multiple context instances within a single query execution.
+Ensure the query uses a single context instance.
+```
 
 **Stratégie en deux requêtes** :
 
@@ -516,6 +539,8 @@ Avec `Contains` (`IN (...)`) et un dictionnaire, on fait **toujours 2 requêtes*
 
 ### I.7 et Q5 – MovieService enregistré en singleton
 
+> **En bref :** un singleton vit pendant toute la vie de l'application, alors que le `DbContext` est prévu pour une seule requête (scoped). Le singleton garderait le même `DbContext` pour toutes les requêtes. En Development, l'application refuse de démarrer ; en Production, les requêtes simultanées plantent. C'est une **captive dependency**.
+
 **Test** : on remplace `AddScoped<IMovieService, MovieService>()` par `AddSingleton<IMovieService, MovieService>()`.
 
 - **En Development**, l'application **refuse de démarrer** :
@@ -543,6 +568,8 @@ Règle : un service ne doit dépendre que de services de durée de vie **égale 
 `ReviewRepository` peut, lui, rester singleton, car `IMongoCollection` est thread-safe.
 
 ### II.1 et Q6 – Où placer Identity ?
+
+> **En bref :** dans un **troisième contexte dédié**, `AppIdentityDbContext`, avec sa propre base. Le catalogue gère les films, la location gère les clients et les locations, et Identity gère les comptes et les droits : chacun garde une seule responsabilité.
 
 **Choix : un troisième contexte dédié, `AppIdentityDbContext : IdentityDbContext<ApplicationUser>`**, dans sa propre base `CinemaIdentityDb` (chaîne `IdentityConnection`).
 
@@ -598,6 +625,8 @@ Toutes les références utilisent `ApplicationUser` : `UserManager<ApplicationUs
 
 ### Q7 – Inverser `UseAuthentication()` et `UseAuthorization()`
 
+> **En bref :** l'autorisation s'exécuterait avant que l'utilisateur soit identifié. Tout le monde serait donc vu comme anonyme, et même l'admin connecté serait renvoyé vers la page de connexion.
+
 **Testé** avec `app.UseAuthorization();` placé avant `app.UseAuthentication();`, après connexion en tant qu'admin :
 
 - Sur les pages publiques, le menu affiche bien « Bonjour admin@cinema.tn – Admin ».
@@ -609,6 +638,8 @@ Le middleware d'authentification s'exécute ensuite : trop tard pour l'autorisat
 Il faut d'abord savoir **qui** est l'utilisateur (authentification), puis vérifier **s'il a le droit** (autorisation).
 
 ### II.2 et Q8 – Inscription liée au client
+
+> **En bref :** si la création du client échoue, l'utilisateur existe sans client et ne peut pas louer, car il n'y a pas de transaction commune entre les deux bases. Deux stratégies sont possibles : supprimer l'utilisateur (compensation) ou créer le client plus tard, au besoin (création paresseuse). Nous avons implémenté la création paresseuse, qui est la plus robuste.
 
 À l'inscription (`Register.cshtml.cs`) :
 
@@ -668,6 +699,8 @@ Les boutons « Nouveau film », « Modifier », « Supprimer » et les menus d'a
 
 ### Q9 – Non connecté vs connecté sans le bon rôle
 
+> **En bref :** un utilisateur non connecté est redirigé vers la **page de connexion** (« qui êtes-vous ? », équivalent 401). Un utilisateur connecté sans le rôle est redirigé vers la page **Accès refusé** (« vous n'avez pas le droit », équivalent 403).
+
 Comportement observé sur `/Genre/Create` (`[Authorize(Roles = "Admin")]`) :
 
 | Utilisateur | Réponse HTTP observée | Signification |
@@ -692,6 +725,8 @@ Avec l'authentification par cookie, le 401 et le 403 sont transformés en **redi
 
 ### Q10 – Concurrence : deux clients cliquent sur « Louer » en même temps
 
+> **En bref :** les deux clients lisent « disponible » avant que l'un d'eux n'enregistre. Ils louent donc tous les deux le même film. Un jeton `RowVersion` sur `Movie` fait échouer le second `UPDATE` (`DbUpdateConcurrencyException`) : le second client reçoit le message « Trop tard » et aucune location n'est créée pour lui.
+
 **Scénario sans protection** (film Gladiator, disponible) :
 
 | Instant | Client A | Client B |
@@ -704,6 +739,23 @@ Avec l'authentification par cookie, le 401 et le 403 sont transformés en **redi
 | t6 | | insère son `Rental` ✔ |
 
 Résultat : **deux locations pour un seul film**. C'est une « mise à jour perdue » : la vérification et l'écriture ne sont pas atomiques.
+
+**Reproduit sur l'application** : nous avons retiré temporairement `[Timestamp]`, puis deux clients (Sarra et Amine) ont cliqué sur « Louer » **au même instant**, avec des requêtes synchronisées.
+
+```
+Film 3 :  amine -> /Rental/MesLocations   Vous avez loué « Interstellar ».
+          sarra -> /Rental/MesLocations   Vous avez loué « Interstellar ».
+Film 6 :  amine -> /Rental/MesLocations   Vous avez loué « Mad Max: Fury Road ».
+          sarra -> /Rental/MesLocations   Vous avez loué « Mad Max: Fury Road ».
+```
+
+En base, on compte **2 locations** pour Interstellar et **2** pour Mad Max. Le SQL envoyé ne vérifie que l'identifiant :
+
+```sql
+UPDATE [Movies] SET [IsAvailable] = @p0
+OUTPUT 1
+WHERE [Id] = @p1;
+```
 
 **Protection** : un jeton de concurrence `RowVersion` sur `Movie` (migration `AddRowVersionToMovie`).
 
@@ -734,7 +786,7 @@ catch (DbUpdateConcurrencyException)
 
 On n'écrase rien, aucun `Rental` n'est créé pour B, et B est renvoyé sur la fiche du film avec ce message. Il n'y a pas de nouvel essai automatique : le film n'est de toute façon plus disponible.
 
-**Test réel** : deux clients (Sarra et Amine) envoient « Louer » **au même instant** (threads synchronisés), sur 3 films :
+**Test réel avec la protection** : le même test, sur 3 autres films :
 
 ```
 Film 2 :  sarra -> /Rental/MesLocations   Vous avez loué « Gladiator ».
@@ -750,6 +802,8 @@ En base, il y a exactement **1 location par film**.
 `[ConcurrencyCheck]` sur `IsAvailable` aurait aussi fonctionné (`WHERE IsAvailable = @ancienne_valeur`), mais ne protège que cette colonne. `RowVersion` protège toute la ligne : la page **Edit** de l'admin en profite aussi, puisque la `RowVersion` est renvoyée dans un champ caché. Un second envoi du même formulaire affiche « Ce film a été modifié entre-temps par quelqu'un d'autre ».
 
 ### Q11 – Sécurité : lire la location d'un autre client
+
+> **En bref :** `[Authorize]` vérifie seulement que l'utilisateur est connecté, pas que la location lui appartient. En changeant le numéro dans l'URL, un client lisait la location d'un autre. Le service filtre maintenant sur le client connecté, et la réponse est 404 sinon. Cette faille s'appelle une **IDOR** (*Insecure Direct Object Reference*).
 
 `GET /Rental/Details/{id}` affiche le détail d'une location : film, date, nom et e-mail du client.
 
