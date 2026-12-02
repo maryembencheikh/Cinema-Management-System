@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using tp1.Models;
@@ -6,6 +7,7 @@ using tp1.Services;
 namespace tp1.Controllers;
 
 [Route("Customer")]
+[Authorize(Roles = Roles.Admin)]
 public class CustomerController : Controller
 {
     private readonly ICustomerService _customers;

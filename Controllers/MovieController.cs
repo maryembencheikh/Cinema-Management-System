@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using tp1.Models;
@@ -9,8 +10,10 @@ namespace tp1.Controllers;
 /// <summary>
 /// Contrôleur des films, routé PAR ATTRIBUTS (TP1 Q4).
 /// TP4 : il ne dépend que de services (Controller -> Service -> Repository -> DbContext).
+/// Autorisation (II.4) : [Authorize] par défaut, liste et détails anonymes, gestion réservée à l'Admin.
 /// </summary>
 [Route("Movie")]
+[Authorize]
 public class MovieController : Controller
 {
     private const int DefaultPageSize = 5;
@@ -31,6 +34,7 @@ public class MovieController : Controller
     // =====================================================================
     // INDEX : recherche + tri + pagination  –  GET /Movie
     // =====================================================================
+    [AllowAnonymous]
     [HttpGet("")]
     [HttpGet("Index")]
     public async Task<IActionResult> Index(string? keyword, Guid? genreId, bool onlyAvailable,
@@ -53,6 +57,7 @@ public class MovieController : Controller
     // =====================================================================
     // BY RELEASE (TP1 Q1-Q3) – GET /Movie/released/2020/03 ou /Movie/released/2020
     // =====================================================================
+    [AllowAnonymous]
     [HttpGet("released/{year:int:length(4)}/{month:int:range(1,12)?}")]
     public IActionResult ByRelease(int year, int? month)
         => month.HasValue
@@ -62,17 +67,21 @@ public class MovieController : Controller
     // =====================================================================
     // DETAILS : film (SQL Server) + avis et note moyenne (MongoDB)
     // =====================================================================
+    [AllowAnonymous]
     [HttpGet("Details/{id:int}")]
     public async Task<IActionResult> Details(int id)
     {
         var vm = await _movies.GetDetailsAsync(id);
         if (vm is null) return NotFound();
 
+        if (User.Identity?.IsAuthenticated == true)
+            vm.NewReview.Author = User.Identity.Name ?? string.Empty;
+
         await LoadCustomersAsync(vm);
         return View(vm);
     }
 
-    // POST /Movie/Details/5/Review  –  formulaire « Donner un avis »
+    // POST /Movie/Details/5/Review  –  formulaire « Donner un avis » (utilisateur connecté : [Authorize] du contrôleur)
     [HttpPost("Details/{id:int}/Review")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> AddReview(int id, [Bind(Prefix = "NewReview")] ReviewInputModel input)
@@ -111,6 +120,7 @@ public class MovieController : Controller
     // =====================================================================
     // CREATE
     // =====================================================================
+    [Authorize(Roles = Roles.Admin)]
     [HttpGet("Create")]
     public async Task<IActionResult> Create()
     {
@@ -118,6 +128,7 @@ public class MovieController : Controller
         return View(new Movie());
     }
 
+    [Authorize(Roles = Roles.Admin)]
     [HttpPost("Create")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Create([Bind("Name,GenreId")] Movie movie)
@@ -138,6 +149,7 @@ public class MovieController : Controller
     // =====================================================================
     // EDIT
     // =====================================================================
+    [Authorize(Roles = Roles.Admin)]
     [HttpGet("Edit/{id:int}")]
     public async Task<IActionResult> Edit(int id)
     {
@@ -148,6 +160,7 @@ public class MovieController : Controller
         return View(movie);
     }
 
+    [Authorize(Roles = Roles.Admin)]
     [HttpPost("Edit/{id:int}")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Edit(int id, [Bind("Id,Name,GenreId,IsAvailable")] Movie movie)
@@ -177,6 +190,7 @@ public class MovieController : Controller
     // =====================================================================
     // DELETE : confirmation (GET) puis suppression (POST)
     // =====================================================================
+    [Authorize(Roles = Roles.Admin)]
     [HttpGet("Delete/{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {
@@ -184,6 +198,7 @@ public class MovieController : Controller
         return movie is null ? NotFound() : View(movie);
     }
 
+    [Authorize(Roles = Roles.Admin)]
     [HttpPost("Delete/{id:int}")]
     [ActionName("Delete")]
     [ValidateAntiForgeryToken]
@@ -197,6 +212,7 @@ public class MovieController : Controller
     // =====================================================================
     // TP1 Q5 – GET /Movie/MovieCustomers/1
     // =====================================================================
+    [Authorize(Roles = Roles.Admin)]
     [HttpGet("MovieCustomers/{id:int}")]
     public async Task<IActionResult> MovieCustomers(int id)
     {
@@ -207,6 +223,7 @@ public class MovieController : Controller
     // =====================================================================
     // TP1 Q6 – GET /Movie/CustomerDetails/1
     // =====================================================================
+    [Authorize(Roles = Roles.Admin)]
     [HttpGet("CustomerDetails/{id:int}")]
     public async Task<IActionResult> CustomerDetails(int id)
     {

@@ -1,0 +1,33 @@
+@model List<tp1.ViewModels.UserListItemVm>
+@{
+    ViewData["Title"] = "Utilisateurs";
+}
+
+<h2>Utilisateurs</h2>
+<p class="text-muted">Liste lue avec <code>UserManager&lt;ApplicationUser&gt;</code> (base CinemaIdentityDb).</p>
+
+<table class="table table-striped align-middle">
+    <thead class="table-dark">
+        <tr>
+            <th>E-mail</th>
+            <th>Ville</th>
+            <th>Rôles</th>
+            <th>Client lié (RentalDb)</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (!Model.Any())
+        {
+            <tr><td colspan="4" class="text-center text-muted">Aucun utilisateur.</td></tr>
+        }
+        @foreach (var u in Model)
+        {
+            <tr>
+                <td>@u.Email</td>
+                <td>@(u.City ?? "—")</td>
+                <td>@(string.IsNullOrEmpty(u.Roles) ? "—" : u.Roles)</td>
+                <td>@(u.CustomerId?.ToString() ?? "—")</td>
+            </tr>
+        }
+    </tbody>
+</table>

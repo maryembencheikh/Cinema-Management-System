@@ -1,16 +1,20 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using tp1.Models;
 using tp1.Services;
 
 namespace tp1.Controllers;
 
+/// <summary>Création et suppression réservées à l'Admin ; la liste reste publique.</summary>
 [Route("Genre")]
+[Authorize(Roles = Roles.Admin)]
 public class GenreController : Controller
 {
     private readonly IGenreService _genres;
 
     public GenreController(IGenreService genres) => _genres = genres;
 
+    [AllowAnonymous]
     [HttpGet("")]
     [HttpGet("Index")]
     public async Task<IActionResult> Index() => View(await _genres.GetListAsync());

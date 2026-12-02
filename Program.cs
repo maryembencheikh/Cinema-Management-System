@@ -1,7 +1,9 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using tp1.Data;
+using tp1.Models;
 using tp1.Repositories;
 using tp1.Services;
 using tp1.Settings;
@@ -61,7 +63,38 @@ builder.Services.AddScoped<IGenreService, GenreService>();
 builder.Services.AddScoped<ICustomerService, CustomerService>();
 builder.Services.AddScoped<IRentalService, RentalService>();
 
+// ---------- TP4 II – Identity (contexte dédié, base CinemaIdentityDb) ----------
+builder.Services.AddDbContext<AppIdentityDbContext>(options =>
+    options.UseSqlServer(builder.Configuration.GetConnectionString("IdentityConnection")));
+
+builder.Services.AddDefaultIdentity<ApplicationUser>(o => o.SignIn.RequireConfirmedAccount = false)
+    .AddRoles<IdentityRole>()
+    .AddEntityFrameworkStores<AppIdentityDbContext>()
+    .AddErrorDescriber<FrenchIdentityErrorDescriber>();
+builder.Services.AddRazorPages();
+
+// Politique de mot de passe
+builder.Services.Configure<IdentityOptions>(o =>
+{
+    o.Password.RequiredLength = 8;
+    o.Password.RequireDigit = true;
+    o.Password.RequireUppercase = true;
+    o.Password.RequireLowercase = true;
+    o.Password.RequireNonAlphanumeric = false;
+    o.User.RequireUniqueEmail = true;
+});
+
 var app = builder.Build();
+
+// Rôles Admin / Customer + compte administrateur (mot de passe lu dans User Secrets)
+try
+{
+    await IdentitySeeder.SeedAsync(app.Services, app.Configuration, app.Logger);
+}
+catch (Exception ex)
+{
+    app.Logger.LogWarning("Seed Identity impossible (base CinemaIdentityDb migrée ?) : {Message}", ex.Message);
+}
 
 // Index MongoDB (pas de migrations en NoSQL) – non bloquant si MongoDB n'est pas démarré
 try
@@ -82,6 +115,10 @@ if (!app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseStaticFiles();
 app.UseRouting();
+
+// L'ORDRE COMPTE (Q7) : d'abord « qui est l'utilisateur ? » (cookie -> HttpContext.User),
+// ensuite « a-t-il le droit ? ».
+app.UseAuthentication();
 app.UseAuthorization();
 
 // MapControllers() : active le routage PAR ATTRIBUTS ([Route], [HttpGet("...")]).
@@ -100,5 +137,8 @@ app.MapControllers();
 app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Home}/{action=Index}/{id?}");
+
+// Pages Razor d'Identity : /Identity/Account/Login, Register, Logout…
+app.MapRazorPages();
 
 app.Run();

@@ -24,7 +24,10 @@
 <div class="movies-wrapper">
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h2 class="mb-0">Liste des Films</h2>
-        <a asp-action="Create" class="btn btn-success">+ Nouveau film</a>
+        @if (User.IsInRole(Roles.Admin))
+        {
+            <a asp-action="Create" class="btn btn-success">+ Nouveau film</a>
+        }
     </div>
 
     @* Recherche : filtres optionnels composés dynamiquement (MovieService.SearchAsync, requête n°7) *@
@@ -84,8 +87,12 @@
                         }
                     </td>
                     <td class="text-end text-nowrap">
-                        <a asp-action="Edit" asp-route-id="@movie.Id" class="btn btn-outline-primary btn-sm">Modifier</a>
-                        <a asp-action="Delete" asp-route-id="@movie.Id" class="btn btn-outline-danger btn-sm">Supprimer</a>
+                        <a asp-action="Details" asp-route-id="@movie.Id" class="btn btn-outline-secondary btn-sm">Détails</a>
+                        @if (User.IsInRole(Roles.Admin))
+                        {
+                            <a asp-action="Edit" asp-route-id="@movie.Id" class="btn btn-outline-primary btn-sm">Modifier</a>
+                            <a asp-action="Delete" asp-route-id="@movie.Id" class="btn btn-outline-danger btn-sm">Supprimer</a>
+                        }
                     </td>
                 </tr>
             }

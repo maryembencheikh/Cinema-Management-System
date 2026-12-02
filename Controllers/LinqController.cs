@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using tp1.Models;
 using tp1.Services;
 using tp1.ViewModels;
 
@@ -9,6 +11,7 @@ namespace tp1.Controllers;
 /// Le contrôleur ne fait qu'appeler les services et remplir le ViewModel.
 /// </summary>
 [Route("Linq")]
+[Authorize(Roles = Roles.Admin)]
 public class LinqController : Controller
 {
     private readonly IMovieService _movies;
