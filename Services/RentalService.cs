@@ -250,7 +250,8 @@ public class RentalService : IRentalService
         if (ids.Count == 0) return new Dictionary<int, string>();
 
         return await _movies.Query()
-            .Where(m => ids.Contains(m.Id))
+            .Where(m => ids.Contains(m.Id))                  // WHERE Id IN (@ids1, @ids2, …)
+            .Select(m => new { m.Id, m.Name })               // seulement les 2 colonnes utiles
             .ToDictionaryAsync(m => m.Id, m => m.Name, ct);
     }
 
