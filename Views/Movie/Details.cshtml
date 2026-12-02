@@ -24,7 +24,7 @@
     <h2 class="mb-4">Détails du Film</h2>
 
     <div class="details-grid">
-        <partial name="_Poster" model="movie" view-data="posterData" />
+        <partial name="_Poster" model="(movie.Id, movie.Name)" view-data="posterData" />
 
         <div>
             <div class="info-card mb-3">

@@ -1,7 +1,8 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using tp1.Data;
+using tp1.Repositories;
 using tp1.Services;
 using tp1.Settings;
 
@@ -21,8 +22,12 @@ builder.Services.AddControllersWithViews(options =>
 });
 
 // ---------- SQL Server : catalogue (CinemaDb) ----------
-builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+builder.Services.AddDbContext<CatalogDbContext>(options =>
+{
+    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"));
+    if (builder.Environment.IsDevelopment())
+        options.LogTo(Console.WriteLine, LogLevel.Information); // affiche le SQL généré (TP4 I.5)
+});
 
 // ---------- SQL Server : location (RentalDb, schéma "rental") ----------
 builder.Services.AddDbContext<RentalDbContext>(options =>
@@ -41,17 +46,27 @@ builder.Services.AddSingleton<IMongoClient>(sp =>
     settings.ServerSelectionTimeout = TimeSpan.FromSeconds(3); // ne pas bloquer les pages si Mongo est arrêté
     return new MongoClient(settings);
 });
-builder.Services.AddSingleton<ReviewService>();
 
-// ---------- Services métier ----------
-builder.Services.AddScoped<RentalService>();
+// ---------- TP4 – Repositories (accès aux données) ----------
+// Repository générique ouvert : IGenericRepository<Movie>, IGenericRepository<Customer>… (Q1)
+builder.Services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
+builder.Services.AddScoped<IMovieRepository, MovieRepository>();
+builder.Services.AddSingleton<IReviewRepository, ReviewRepository>(); // MongoDB : collection thread-safe
+builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();                // SaveChangesAsync (Q2)
+
+// ---------- TP4 – Services (règles métier et requêtes LINQ) ----------
+// Scoped, comme les DbContext dont ils dépendent (Q5 : jamais Singleton).
+builder.Services.AddScoped<IMovieService, MovieService>();
+builder.Services.AddScoped<IGenreService, GenreService>();
+builder.Services.AddScoped<ICustomerService, CustomerService>();
+builder.Services.AddScoped<IRentalService, RentalService>();
 
 var app = builder.Build();
 
 // Index MongoDB (pas de migrations en NoSQL) – non bloquant si MongoDB n'est pas démarré
 try
 {
-    await app.Services.GetRequiredService<ReviewService>().EnsureIndexesAsync();
+    await app.Services.GetRequiredService<IReviewRepository>().EnsureIndexesAsync();
 }
 catch (Exception ex)
 {

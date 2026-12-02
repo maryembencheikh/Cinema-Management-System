@@ -1,76 +1,191 @@
 using Microsoft.EntityFrameworkCore;
-using tp1.Data;
 using tp1.Models;
+using tp1.Repositories;
+using tp1.ViewModels;
 
 namespace tp1.Services;
 
-public record RentalResult(bool Success, string Message);
+public interface IRentalService
+{
+    Task<ServiceResult> RentAsync(int movieId, int customerId, CancellationToken ct = default);
+
+    // I.6 – service qui traverse deux contextes (Q4)
+    Task<List<RentalHistoryItemVm>> GetRentalHistoryAsync(int customerId, CancellationToken ct = default);
+
+    // I.5 – requêtes 9 à 12
+    Task<List<RentalHistoryItemVm>> GetLastRentalsAsync(int customerId, int n, CancellationToken ct = default); // 9
+    Task<List<MostRentedMovieVm>> GetMostRentedMoviesAsync(int top, CancellationToken ct = default);           // 10
+    Task<List<MovieListItemVm>> GetNeverRentedMoviesAsync(CancellationToken ct = default);                     // 11
+    Task<double> GetAverageRentalsPerCustomerAsync(CancellationToken ct = default);                            // 12
+
+    // TP1 Q5 – un film + les clients qui l'ont loué
+    Task<MovieCustomerViewModel?> GetMovieWithCustomersAsync(int movieId, CancellationToken ct = default);
+}
 
 /// <summary>
-/// Location d'un film : l'opération touche DEUX bases (CinemaDb et RentalDb).
-/// Une transaction SQL locale ne couvre qu'une seule connexion : l'ensemble n'est donc PAS atomique.
-/// On le sécurise avec :
-///  1. une concurrence optimiste : UPDATE ... WHERE IsAvailable = 1 (un seul client peut "gagner" le film) ;
-///  2. une compensation : si l'insertion de la location échoue, on remet le film disponible.
+/// Location : les locations sont dans RentalDb, les films dans CinemaDb.
+/// Aucune requête ne peut faire de jointure SQL entre les deux bases : on fait deux requêtes
+/// et on assemble le résultat en mémoire.
 /// </summary>
-public class RentalService
+public class RentalService : IRentalService
 {
-    private readonly ApplicationDbContext _catalog;
-    private readonly RentalDbContext _rental;
+    private readonly IGenericRepository<Rental> _rentals;
+    private readonly IGenericRepository<Customer> _customers;
+    private readonly IMovieRepository _movies;
+    private readonly IUnitOfWork _uow;
     private readonly ILogger<RentalService> _logger;
 
-    public RentalService(ApplicationDbContext catalog, RentalDbContext rental, ILogger<RentalService> logger)
+    public RentalService(IGenericRepository<Rental> rentals, IGenericRepository<Customer> customers,
+        IMovieRepository movies, IUnitOfWork uow, ILogger<RentalService> logger)
     {
-        _catalog = catalog;
-        _rental = rental;
+        _rentals = rentals;
+        _customers = customers;
+        _movies = movies;
+        _uow = uow;
         _logger = logger;
     }
 
-    public async Task<RentalResult> RentAsync(int movieId, int customerId, CancellationToken ct = default)
+    // =====================================================================
+    // Louer un film (TP3 §4.2) : réservation atomique puis compensation en cas d'échec
+    // =====================================================================
+    public async Task<ServiceResult> RentAsync(int movieId, int customerId, CancellationToken ct = default)
     {
-        // Vérifications préalables (lecture seule)
-        if (!await _rental.Customers.AnyAsync(c => c.Id == customerId, ct))
-            return new RentalResult(false, "Client introuvable.");
+        if (!await _customers.Query().AnyAsync(c => c.Id == customerId, ct))
+            return ServiceResult.Fail("Client introuvable.");
 
-        // Étape 1 – base catalogue : réservation atomique du film.
-        // Le filtre IsAvailable joue le rôle de jeton de concurrence : si deux requêtes arrivent
-        // en même temps, une seule obtient "1 ligne modifiée".
-        var updated = await _catalog.Movies
-            .Where(m => m.Id == movieId && m.IsAvailable)
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.IsAvailable, false), ct);
-
-        if (updated == 0)
-        {
-            var exists = await _catalog.Movies.AnyAsync(m => m.Id == movieId, ct);
-            return new RentalResult(false, exists
+        // Étape 1 – CinemaDb : UPDATE … WHERE Id = @id AND IsAvailable = 1
+        if (await _movies.TryReserveAsync(movieId, ct) == 0)
+            return ServiceResult.Fail(await _movies.Query().AnyAsync(m => m.Id == movieId, ct)
                 ? "Ce film n'est plus disponible : il vient d'être loué."
                 : "Film introuvable.");
-        }
 
-        // Étape 2 – base location : enregistrement de la location.
+        // Étape 2 – RentalDb : enregistrement de la location
         try
         {
-            _rental.Rentals.Add(new Rental
-            {
-                MovieId = movieId,
-                CustomerId = customerId,
-                RentedAt = DateTime.UtcNow
-            });
-            await _rental.SaveChangesAsync(ct);
+            await _rentals.AddAsync(new Rental { MovieId = movieId, CustomerId = customerId, RentedAt = DateTime.UtcNow }, ct);
+            await _uow.SaveChangesAsync(ct);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Échec de l'enregistrement de la location (film {MovieId}) : compensation.", movieId);
-
-            // Compensation : on annule l'étape 1 (on n'utilise pas ct : la compensation doit aller au bout).
-            await _catalog.Movies
-                .Where(m => m.Id == movieId)
-                .ExecuteUpdateAsync(s => s.SetProperty(m => m.IsAvailable, true));
-
-            return new RentalResult(false,
-                "La location n'a pas pu être enregistrée. Le film a été remis à disposition, veuillez réessayer.");
+            _uow.DiscardChanges();
+            await _movies.SetAvailableAsync(movieId, CancellationToken.None); // compensation de l'étape 1
+            return ServiceResult.Fail("La location n'a pas pu être enregistrée. Le film a été remis à disposition, veuillez réessayer.");
         }
 
-        return new RentalResult(true, "Film loué avec succès.");
+        return ServiceResult.Ok("Film loué avec succès.");
+    }
+
+    // =====================================================================
+    // Q4 – Historique : 2 requêtes (une par base), jamais une requête par location (N+1)
+    // =====================================================================
+    public async Task<List<RentalHistoryItemVm>> GetRentalHistoryAsync(int customerId, CancellationToken ct = default)
+    {
+        // Requête 1 – RentalDb : les locations du client
+        var rentals = await _rentals.Query()
+            .Where(r => r.CustomerId == customerId)
+            .OrderByDescending(r => r.RentedAt)
+            .ToListAsync(ct);
+
+        // Requête 2 – CinemaDb : TOUS les titres nécessaires en une fois (WHERE Id IN (...))
+        return await WithTitlesAsync(rentals, ct);
+    }
+
+    // 9. Les n dernières locations d'un client
+    public async Task<List<RentalHistoryItemVm>> GetLastRentalsAsync(int customerId, int n, CancellationToken ct = default)
+    {
+        var rentals = await _rentals.Query()
+            .Where(r => r.CustomerId == customerId)
+            .OrderByDescending(r => r.RentedAt)
+            .Take(n)
+            .ToListAsync(ct);
+
+        return await WithTitlesAsync(rentals, ct);
+    }
+
+    // 10. Films les plus loués : GROUP BY MovieId côté RentalDb, puis titres côté CinemaDb
+    public async Task<List<MostRentedMovieVm>> GetMostRentedMoviesAsync(int top, CancellationToken ct = default)
+    {
+        var stats = await _rentals.Query()
+            .GroupBy(r => r.MovieId)
+            .Select(g => new { MovieId = g.Key, Count = g.Count() })
+            .OrderByDescending(x => x.Count)
+            .ThenBy(x => x.MovieId)
+            .Take(top)
+            .ToListAsync(ct);
+
+        var titles = await GetTitlesAsync(stats.Select(s => s.MovieId), ct);
+
+        return stats
+            .Select(s => new MostRentedMovieVm(s.MovieId, titles.GetValueOrDefault(s.MovieId, "(film supprimé)"), s.Count))
+            .ToList();
+    }
+
+    // 11. Films jamais loués : identifiants loués (RentalDb) puis NOT IN côté CinemaDb
+    public async Task<List<MovieListItemVm>> GetNeverRentedMoviesAsync(CancellationToken ct = default)
+    {
+        var rentedIds = await _rentals.Query()
+            .Select(r => r.MovieId)
+            .Distinct()
+            .ToListAsync(ct);
+
+        // Contains sur une liste locale -> WHERE Id NOT IN (…) : le filtre est fait par SQL Server.
+        // (Équivalent en mémoire : allIds.Except(rentedIds).)
+        return await _movies.Query()
+            .Where(m => !rentedIds.Contains(m.Id))
+            .OrderBy(m => m.Name)
+            .Select(m => new MovieListItemVm { Id = m.Id, Name = m.Name, GenreName = m.Genre!.Name, IsAvailable = m.IsAvailable })
+            .ToListAsync(ct);
+    }
+
+    // 12. Moyenne du nombre de locations par client (les clients sans location comptent pour 0)
+    public async Task<double> GetAverageRentalsPerCustomerAsync(CancellationToken ct = default)
+    {
+        var average = await _customers.Query()
+            .Select(c => (double?)c.Rentals.Count())
+            .AverageAsync(ct);           // null s'il n'y a aucun client
+
+        return Math.Round(average ?? 0, 2);
+    }
+
+    // =====================================================================
+    // TP1 Q5 – film (CinemaDb) + clients qui l'ont loué (RentalDb)
+    // =====================================================================
+    public async Task<MovieCustomerViewModel?> GetMovieWithCustomersAsync(int movieId, CancellationToken ct = default)
+    {
+        var movie = await _movies.GetWithGenreAsync(movieId, ct);
+        if (movie is null) return null;
+
+        var customers = await _rentals.Query()
+            .Where(r => r.MovieId == movieId)
+            .Select(r => r.Customer!)
+            .Distinct()
+            .OrderBy(c => c.Name)
+            .ToListAsync(ct);
+
+        return new MovieCustomerViewModel { Movie = movie, Customers = customers };
+    }
+
+    // =====================================================================
+    // Utilitaires
+    // =====================================================================
+    private async Task<Dictionary<int, string>> GetTitlesAsync(IEnumerable<int> movieIds, CancellationToken ct)
+    {
+        var ids = movieIds.Distinct().ToList();
+        if (ids.Count == 0) return new Dictionary<int, string>();
+
+        return await _movies.Query()
+            .Where(m => ids.Contains(m.Id))
+            .ToDictionaryAsync(m => m.Id, m => m.Name, ct);
+    }
+
+    private async Task<List<RentalHistoryItemVm>> WithTitlesAsync(List<Rental> rentals, CancellationToken ct)
+    {
+        var titles = await GetTitlesAsync(rentals.Select(r => r.MovieId), ct);
+
+        return rentals
+            .Select(r => new RentalHistoryItemVm(r.Id, r.MovieId,
+                titles.GetValueOrDefault(r.MovieId, "(film supprimé)"), r.RentedAt))
+            .ToList();
     }
 }

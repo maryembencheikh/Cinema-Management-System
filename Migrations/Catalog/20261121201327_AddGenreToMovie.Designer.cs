@@ -10,7 +10,7 @@ using tp1.Data;
 
 namespace tp1.Migrations.Catalog
 {
-    [DbContext(typeof(ApplicationDbContext))]
+    [DbContext(typeof(CatalogDbContext))]
     [Migration("20261121201327_AddGenreToMovie")]
     partial class AddGenreToMovie
     {

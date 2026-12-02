@@ -5,9 +5,9 @@ using tp1.Models;
 namespace tp1.Data;
 
 /// <summary>Contexte du catalogue (Movie, Genre) – base CinemaDb.</summary>
-public class ApplicationDbContext : DbContext
+public class CatalogDbContext : DbContext
 {
-    public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
+    public CatalogDbContext(DbContextOptions<CatalogDbContext> options)
         : base(options) { }
 
     public DbSet<Movie> Movies => Set<Movie>();

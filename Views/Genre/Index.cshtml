@@ -1,4 +1,4 @@
-@model IEnumerable<tp1.Models.Genre>
+@model IEnumerable<tp1.ViewModels.GenreListItemVm>
 @{
     ViewData["Title"] = "Genres";
 }
@@ -11,7 +11,7 @@
 <table class="table table-hover align-middle">
     <thead>
         <tr>
-            <th>@Html.DisplayNameFor(model => model.Name)</th>
+            <th>Nom</th>
             <th>Identifiant (Guid)</th>
             <th>Nombre de films</th>
             <th></th>
@@ -21,13 +21,15 @@
         @foreach (var item in Model)
         {
             <tr>
-                <td>@Html.DisplayFor(modelItem => item.Name)</td>
+                <td>@item.Name</td>
                 <td><code>@item.Id</code></td>
-                <td>@item.Movies.Count</td>
+                <td>@item.MovieCount</td>
                 <td class="text-end">
+                    @* Supprimable seulement si le genre ne contient aucun film (règle vérifiée aussi côté service) *@
                     <form asp-action="Delete" asp-route-id="@item.Id" method="post"
                           data-name="@item.Name" onsubmit="return confirm('Supprimer le genre « ' + this.dataset.name + ' » ?');">
-                        <button type="submit" class="btn btn-outline-danger btn-sm">Supprimer</button>
+                        <button type="submit" class="btn btn-outline-danger btn-sm"
+                                title="@(item.CanDelete ? "Supprimer" : "Ce genre contient des films")">Supprimer</button>
                     </form>
                 </td>
             </tr>

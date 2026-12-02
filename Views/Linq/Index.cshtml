@@ -1,0 +1,222 @@
+@model tp1.ViewModels.LinqDemoViewModel
+@{
+    ViewData["Title"] = "Requêtes LINQ";
+}
+
+<style>
+    .linq-section { border: 1px solid #e3e3e3; border-radius: 8px; padding: 16px 20px; margin-bottom: 18px; background: #fff; }
+    .linq-section h5 { margin-bottom: 4px; }
+    .linq-section .method { font-family: monospace; font-size: .85rem; color: #6c757d; margin-bottom: 10px; }
+    .linq-section pre { white-space: pre-wrap; font-size: .8rem; }
+    .num { display: inline-block; width: 28px; height: 28px; line-height: 28px; text-align: center; border-radius: 50%; background: #0d6efd; color: #fff; font-size: .85rem; margin-right: 6px; }
+</style>
+
+<h2>Requêtes LINQ (TP4 – I.4 et I.5)</h2>
+<p class="text-muted">Toutes les requêtes sont écrites en syntaxe méthode dans la couche Service. Le SQL de chaque requête est aussi affiché dans la console (LogTo).</p>
+
+<form method="get" asp-action="Index" class="linq-section row g-2 align-items-end">
+    <div class="col-md-3">
+        <label class="form-label">Genre (par Id)</label>
+        <select name="genreId" class="form-select">
+            @foreach (var g in Model.Genres)
+            {
+                <option value="@g.Id" selected="@(g.Id == Model.GenreId)">@g.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-3">
+        <label class="form-label">Genre (par nom)</label>
+        <select name="genreName" class="form-select">
+            @foreach (var g in Model.Genres)
+            {
+                <option value="@g.Name" selected="@(g.Name == Model.GenreName)">@g.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-2">
+        <label class="form-label">Tri</label>
+        <select name="sortOrder" class="form-select">
+            <option value="" selected="@(string.IsNullOrEmpty(Model.SortOrder))">Id</option>
+            <option value="name" selected="@(Model.SortOrder == "name")">Nom ▲</option>
+            <option value="name_desc" selected="@(Model.SortOrder == "name_desc")">Nom ▼</option>
+        </select>
+    </div>
+    <div class="col-md-1">
+        <label class="form-label">Page</label>
+        <input name="page" type="number" min="1" value="@Model.Page" class="form-control" />
+    </div>
+    <div class="col-md-1">
+        <label class="form-label">Taille</label>
+        <input name="pageSize" type="number" min="1" value="@Model.PageSize" class="form-control" />
+    </div>
+    <div class="col-md-2">
+        <label class="form-label">Client</label>
+        <select name="customerId" class="form-select">
+            @foreach (var c in Model.Customers)
+            {
+                <option value="@c.Id" selected="@(c.Id == Model.CustomerId)">@c.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-3">
+        <label class="form-label">Mot-clé (recherche n°7)</label>
+        <input name="keyword" value="@Model.Keyword" class="form-control" />
+    </div>
+    <div class="col-md-2">
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="onlyAvailable" value="true" id="onlyAvailable" checked="@Model.OnlyAvailable" />
+            <label class="form-check-label" for="onlyAvailable">Disponibles</label>
+        </div>
+    </div>
+    <div class="col-md-1">
+        <label class="form-label">n</label>
+        <input name="n" type="number" min="1" value="@Model.N" class="form-control" />
+    </div>
+    <div class="col-md-1">
+        <label class="form-label">top</label>
+        <input name="top" type="number" min="1" value="@Model.Top" class="form-control" />
+    </div>
+    <div class="col-md-2">
+        <button type="submit" class="btn btn-primary w-100">Exécuter</button>
+    </div>
+</form>
+
+<h4 class="mt-4">I.4 – Services et LINQ</h4>
+
+<div class="linq-section">
+    <h5><span class="num">1</span>Films du genre « @Model.GenreName »</h5>
+    <div class="method">GetByGenreNameAsync(genreName) – Where + OrderBy</div>
+    <p class="mb-0">@(Model.ByGenreName.Any() ? string.Join(", ", Model.ByGenreName.Select(m => m.Name)) : "Aucun film.")</p>
+</div>
+
+<div class="linq-section">
+    <h5><span class="num">2</span>Tous les films par nom, puis par genre</h5>
+    <div class="method">GetAllSortedByNameThenGenreAsync() – OrderBy(Name).ThenBy(Genre.Name)</div>
+    <table class="table table-sm mb-0">
+        <thead><tr><th>Nom</th><th>Genre</th></tr></thead>
+        <tbody>
+            @foreach (var m in Model.AllSorted)
+            {
+                <tr><td>@m.Name</td><td>@m.Genre?.Name</td></tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+<div class="linq-section">
+    <h5><span class="num">3</span>Films par GenreId <code>@Model.GenreId</code></h5>
+    <div class="method">GetByGenreIdAsync(genreId) → IMovieRepository.GetByGenreAsync (Include Genre)</div>
+    <p class="mb-0">@(Model.ByGenreId.Any() ? string.Join(", ", Model.ByGenreId.Select(m => $"{m.Name} ({m.Genre?.Name})")) : "Aucun film.")</p>
+</div>
+
+<div class="linq-section">
+    <h5><span class="num">4</span>Films disponibles du genre, triés et paginés</h5>
+    <div class="method">GetAvailableByGenrePagedAsync(genreId, sortOrder, page, pageSize) – Where + OrderBy + Skip + Take</div>
+    <p>
+        Page @Model.AvailablePaged.Page / @Model.AvailablePaged.TotalPages (@Model.AvailablePaged.TotalCount film(s) disponible(s)) :
+        <strong>@(Model.AvailablePaged.Items.Any() ? string.Join(", ", Model.AvailablePaged.Items.Select(m => m.Name)) : "aucun")</strong>
+    </p>
+    <div class="row g-3">
+        <div class="col-md-6">
+            <h6 class="text-success">✔ Exécution différée : un seul SQL filtré et paginé</h6>
+            <pre class="bg-dark text-light p-3 rounded">@Model.AvailablePagedSql</pre>
+        </div>
+        <div class="col-md-6">
+            <h6 class="text-danger">✘ ToList() placé trop tôt : tout le catalogue est chargé</h6>
+            <pre class="bg-dark text-light p-3 rounded">@Model.TooEarlySql</pre>
+            <p class="small mb-0">Résultat identique (@string.Join(", ", Model.TooEarlyItems.Select(m => m.Name))), mais le filtre, le tri et la pagination sont faits en mémoire.</p>
+        </div>
+    </div>
+</div>
+
+<h4 class="mt-4">I.5 – Requêtes LINQ avancées</h4>
+
+<div class="linq-section">
+    <h5><span class="num">5</span>Liste des films (projection)</h5>
+    <div class="method">GetMovieListAsync() – Select → MovieListItemVm</div>
+    <table class="table table-sm mb-0">
+        <thead><tr><th>Nom</th><th>Genre</th><th>Disponible</th></tr></thead>
+        <tbody>
+            @foreach (var m in Model.MovieList)
+            {
+                <tr><td>@m.Name</td><td>@m.GenreName</td><td>@(m.IsAvailable ? "Oui" : "Non")</td></tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+<div class="linq-section">
+    <h5><span class="num">6</span>Nombre de films par genre</h5>
+    <div class="method">GetMovieCountByGenreAsync() – GroupBy + Count + OrderByDescending</div>
+    <ul class="mb-0">
+        @foreach (var g in Model.CountByGenre)
+        {
+            <li>@g.GenreName : <strong>@g.MovieCount</strong></li>
+        }
+    </ul>
+</div>
+
+<div class="linq-section">
+    <h5><span class="num">7</span>Recherche (mot-clé « @Model.Keyword », disponibles : @(Model.OnlyAvailable ? "oui" : "non"))</h5>
+    <div class="method">SearchAsync(keyword, genreId, onlyAvailable) – Where chaînés sur IQueryable</div>
+    <p class="mb-0">@(Model.SearchResults.Any() ? string.Join(", ", Model.SearchResults.Select(m => m.Name)) : "Aucun résultat.")</p>
+</div>
+
+<div class="linq-section">
+    <h5><span class="num">8</span>Genres supprimables</h5>
+    <div class="method">CanDeleteGenreAsync(genreId) – Any + All</div>
+    <ul class="mb-0">
+        @foreach (var (genre, canDelete) in Model.CanDeleteGenres)
+        {
+            <li>@genre.Name : @(canDelete ? "✔ supprimable" : "✘ contient des films")</li>
+        }
+    </ul>
+</div>
+
+<div class="linq-section">
+    <h5><span class="num">9</span>Les @Model.N dernières locations du client</h5>
+    <div class="method">GetLastRentalsAsync(customerId, n) – OrderByDescending + Take</div>
+    @if (!Model.LastRentals.Any())
+    {
+        <p class="mb-0 text-muted">Aucune location.</p>
+    }
+    else
+    {
+        <ul class="mb-0">
+            @foreach (var r in Model.LastRentals)
+            {
+                <li>@r.MovieTitle – @r.RentedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</li>
+            }
+        </ul>
+    }
+</div>
+
+<div class="linq-section">
+    <h5><span class="num">10</span>Top @Model.Top des films les plus loués</h5>
+    <div class="method">GetMostRentedMoviesAsync(top) – GroupBy + Count + OrderByDescending + Take</div>
+    @if (!Model.MostRented.Any())
+    {
+        <p class="mb-0 text-muted">Aucune location.</p>
+    }
+    else
+    {
+        <ol class="mb-0">
+            @foreach (var m in Model.MostRented)
+            {
+                <li>@m.Title : <strong>@m.RentalCount</strong> location(s)</li>
+            }
+        </ol>
+    }
+</div>
+
+<div class="linq-section">
+    <h5><span class="num">11</span>Films jamais loués</h5>
+    <div class="method">GetNeverRentedMoviesAsync() – Distinct (RentalDb) puis !Contains (CinemaDb)</div>
+    <p class="mb-0">@(Model.NeverRented.Any() ? string.Join(", ", Model.NeverRented.Select(m => m.Name)) : "Tous les films ont été loués.")</p>
+</div>
+
+<div class="linq-section">
+    <h5><span class="num">12</span>Moyenne de locations par client</h5>
+    <div class="method">GetAverageRentalsPerCustomerAsync() – Count + Average</div>
+    <p class="mb-0 fs-5"><strong>@Model.AverageRentalsPerCustomer.ToString("0.##")</strong> location(s) par client</p>
+</div>

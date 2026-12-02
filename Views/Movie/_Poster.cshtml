@@ -1,4 +1,4 @@
-@model tp1.Models.Movie
+@model (int Id, string Name)
 @* Affiche de substitution : couleur dérivée de l'Id, initiale du titre *@
 @{
     var hue = (Model.Id * 47) % 360;

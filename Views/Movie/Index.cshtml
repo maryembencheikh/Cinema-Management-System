@@ -1,10 +1,11 @@
 @model tp1.ViewModels.MovieIndexViewModel
 @{
     ViewData["Title"] = "Liste des Films";
+    var result = Model.Result;
 }
 
 <style>
-    .movies-wrapper { max-width: 900px; margin: 0 auto; }
+    .movies-wrapper { max-width: 960px; margin: 0 auto; }
     .movies-table { width: 100%; border-collapse: separate; border-spacing: 0; }
     .movies-table th {
         font-size: .8rem; text-transform: uppercase; letter-spacing: .04em;
@@ -26,29 +27,52 @@
         <a asp-action="Create" class="btn btn-success">+ Nouveau film</a>
     </div>
 
+    @* Recherche : filtres optionnels composés dynamiquement (MovieService.SearchAsync, requête n°7) *@
+    <form asp-action="Index" method="get" class="row g-2 align-items-center mb-3">
+        <div class="col-md-4">
+            <input name="keyword" value="@Model.Keyword" class="form-control" placeholder="Rechercher un titre…" />
+        </div>
+        <div class="col-md-3">
+            <select name="genreId" class="form-select" asp-items="Model.Genres">
+                <option value="">Tous les genres</option>
+            </select>
+        </div>
+        <div class="col-md-3">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="onlyAvailable" value="true" id="onlyAvailable" @(Model.OnlyAvailable ? "checked" : "") />
+                <label class="form-check-label" for="onlyAvailable">Disponibles uniquement</label>
+            </div>
+        </div>
+        <div class="col-md-2 d-flex gap-2">
+            <input type="hidden" name="sortOrder" value="@Model.SortOrder" />
+            <button type="submit" class="btn btn-primary">Filtrer</button>
+            <a asp-action="Index" class="btn btn-outline-secondary">✕</a>
+        </div>
+    </form>
+
     <table class="movies-table">
         <thead>
             <tr>
-                <th><a asp-action="Index" asp-route-sortOrder="@Model.IdSort" asp-route-pageSize="@Model.PageSize">ID@(Model.Arrow("id"))</a></th>
-                <th><a asp-action="Index" asp-route-sortOrder="@Model.NameSort" asp-route-pageSize="@Model.PageSize">Nom@(Model.Arrow("name"))</a></th>
-                <th><a asp-action="Index" asp-route-sortOrder="@Model.GenreSort" asp-route-pageSize="@Model.PageSize">Genre@(Model.Arrow("genre"))</a></th>
+                <th><a asp-action="Index" asp-all-route-data="Model.Route(Model.IdSort, 1)">ID@(Model.Arrow("id"))</a></th>
+                <th><a asp-action="Index" asp-all-route-data="Model.Route(Model.NameSort, 1)">Nom@(Model.Arrow("name"))</a></th>
+                <th><a asp-action="Index" asp-all-route-data="Model.Route(Model.GenreSort, 1)">Genre@(Model.Arrow("genre"))</a></th>
                 <th>Image</th>
                 <th>Statut</th>
                 <th class="text-end">Actions</th>
             </tr>
         </thead>
         <tbody>
-            @if (!Model.Movies.Any())
+            @if (!result.Items.Any())
             {
                 <tr><td colspan="6" class="text-center text-muted">Aucun film.</td></tr>
             }
-            @foreach (var movie in Model.Movies)
+            @foreach (var movie in result.Items)
             {
                 <tr>
                     <td>@movie.Id</td>
                     <td><a class="movie-link" asp-action="Details" asp-route-id="@movie.Id">@movie.Name</a></td>
-                    <td>@movie.Genre?.Name</td>
-                    <td><partial name="_Poster" model="movie" /></td>
+                    <td>@movie.GenreName</td>
+                    <td><partial name="_Poster" model="(movie.Id, movie.Name)" /></td>
                     <td>
                         @if (movie.IsAvailable)
                         {
@@ -69,18 +93,12 @@
     </table>
 
     <div class="pager">
-        <a asp-action="Index"
-           asp-route-sortOrder="@Model.SortOrder"
-           asp-route-page="@(Model.Page - 1)"
-           asp-route-pageSize="@Model.PageSize"
-           class="btn btn-outline-secondary btn-sm @(Model.HasPrevious ? "" : "disabled")">&laquo; Précédent</a>
+        <a asp-action="Index" asp-all-route-data="Model.Route(Model.SortOrder, result.Page - 1)"
+           class="btn btn-outline-secondary btn-sm @(result.HasPrevious ? "" : "disabled")">&laquo; Précédent</a>
 
-        <span class="text-muted">Page @Model.Page / @Math.Max(1, Model.TotalPages) · @Model.TotalCount film(s)</span>
+        <span class="text-muted">Page @result.Page / @result.TotalPages · @result.TotalCount film(s)</span>
 
-        <a asp-action="Index"
-           asp-route-sortOrder="@Model.SortOrder"
-           asp-route-page="@(Model.Page + 1)"
-           asp-route-pageSize="@Model.PageSize"
-           class="btn btn-outline-secondary btn-sm @(Model.HasNext ? "" : "disabled")">Suivant &raquo;</a>
+        <a asp-action="Index" asp-all-route-data="Model.Route(Model.SortOrder, result.Page + 1)"
+           class="btn btn-outline-secondary btn-sm @(result.HasNext ? "" : "disabled")">Suivant &raquo;</a>
     </div>
 </div>

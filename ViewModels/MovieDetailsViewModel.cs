@@ -1,10 +1,10 @@
 using Microsoft.AspNetCore.Mvc.Rendering;
 using tp1.Models;
-using tp1.Services;
+using tp1.Repositories;
 
 namespace tp1.ViewModels;
 
-/// <summary>Détails d'un film : données SQL Server (film, clients) + MongoDB (avis, note moyenne).</summary>
+/// <summary>Détails d'un film : données SQL Server (film) + MongoDB (avis, note moyenne).</summary>
 public class MovieDetailsViewModel
 {
     public Movie Movie { get; set; } = new();
